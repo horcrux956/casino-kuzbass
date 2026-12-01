@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Казино-Кузбасс</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Roboto+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/korchma.css">
+<link rel="stylesheet" href="/css/games.css">
+<link rel="stylesheet" href="/css/auction.css">
+</head>
+<body>
+<div id="scene" aria-hidden="true"></div>
+<canvas id="snow"></canvas>
+<div id="app"><p class="load-page" role="status">Открываем корчму…</p></div>
+<div id="modal" class="modal" hidden><div class="mbox parch" role="dialog" aria-modal="true"><button class="mclose" aria-label="Закрыть">×</button><div id="mbody"></div></div></div>
+<div id="layer"></div>
+<section class="music-player" aria-label="Фоновая музыка"><button id="music-toggle" type="button" aria-label="Включить музыку" title="Включить музыку">▶</button><span id="music-track" aria-live="polite">Музыка корчмы</span><button id="music-skip" type="button" aria-label="Следующий трек" title="Следующий трек">⏭</button></section>
+<div id="toasts" aria-live="polite"></div>
+<script src="/js/core.js"></script>
+<script src="/js/views.js"></script>
+<script src="/js/tavern.js"></script>
+<script src="/js/lute.js"></script>
+<script src="/js/music.js"></script>
+</body>
+</html>

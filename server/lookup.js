@@ -135,6 +135,39 @@ export async function searchGames(q) {
   finally { searches.delete(key); }
 }
 
+async function steamReviews(appid, language, count, timeout) {
+  const url = `https://store.steampowered.com/appreviews/${appid}?json=1&language=${language}&filter=all&num_per_page=${count}&purchase_type=all`;
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: T(timeout) });
+  if (!res.ok) throw new Error(`Steam reviews: ${res.status}`);
+  const result = await res.json();
+  if (result.success !== 1) throw new Error('Steam reviews unavailable');
+  return result;
+}
+
+export async function steamReviewHint(game) {
+  if (game.review) return game.review;
+  const entry = cache.steam[game.steamId];
+  if (entry?.reviewCheckedAt > Date.now() - 15 * 60e3) return '';
+
+  let text = '';
+  for (const language of ['russian', 'english']) {
+    try {
+      const { reviews } = await steamReviews(game.steamId, language, 20, 3500);
+      const candidates = (reviews || []).map(({ review }) => String(review || '').replace(/\s+/g, ' ').trim());
+      text = candidates.find(review => review.length >= 30 && review.length <= 280)
+        || candidates.find(review => review.length >= 30) || '';
+      if (text.length > 280) text = text.slice(0, 277).trimEnd() + '…';
+      if (text) break;
+    } catch { /* Если Steam не ответил, пробуем следующий язык. */ }
+  }
+  if (entry) {
+    entry.reviewCheckedAt = Date.now();
+    if (text) entry.v.review = text;
+    saveCache();
+  }
+  return text;
+}
+
 // Подробности игры из Steam (жанры, разработчик, скриншоты, отзыв и т.п.)
 export async function steamDetails(appid) {
   appid = Number(appid);
@@ -148,7 +181,7 @@ export async function steamDetails(appid) {
     if (!d) return null;
     let review = '';
     try {
-      const rv = await (await fetch(`https://store.steampowered.com/appreviews/${appid}?json=1&language=russian&filter=all&num_per_page=5&purchase_type=all`, { headers: { 'User-Agent': UA }, signal: T(8000) })).json();
+      const rv = await steamReviews(appid, 'russian', 5, 8000);
       const ok = (rv.reviews || []).map(x => x.review).filter(t => t && t.length > 60 && t.length < 600);
       review = ok[0] || '';
       var total = rv.query_summary ? rv.query_summary.total_reviews : 0;

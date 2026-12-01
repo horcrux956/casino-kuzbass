@@ -2,7 +2,7 @@ import { db, save } from './store.js';
 import { E, CROWN_TABLES } from './effects.js';
 import { GameError, uid, log, dailyUse, dailyLeft, crownGameResult } from './game.js';
 import { WORDS_BY_LEN, RIDDLES, QUIZ, GAME_POOL } from './content.js';
-import { steamDetails, steamResolve } from './lookup.js';
+import { steamDetails, steamResolve, steamReviewHint } from './lookup.js';
 
 const fail = m => { throw new GameError(m); };
 const rnd = a => a[Math.floor(Math.random() * a.length)];
@@ -65,6 +65,7 @@ export async function startGame(p, game, mode, opts = {}) {
     s.target = det; s.tries = 0; s.guesses = []; s.tier = tier;
     s.title = game === 'shot' ? 'Узнай по скриншоту' : 'Сходится';
     s.shots = game === 'shot' ? shuffle(det.screenshots).slice(0, 5) : [];
+    if (game === 'converge') s.review = await steamReviewHint(det);
   } else if (game === 'geo' || game === 'daily' || game === 'lute' || game === 'poker') {
     s.title = E[p.effects.find(e => e.uid === euid).id].n;
   } else fail('Неизвестная игра.');
@@ -85,7 +86,7 @@ function view(s) {
   }
   if (s.game === 'straws') Object.assign(v, { step: s.step, shorts: s.step + 1, lost: s.lost || false, table: s.mode === 'crowns' ? [1, 2, 4, 6, 10] : [1, 2, 4, 8, 16] });
   if (s.game === 'shot') Object.assign(v, { tries: s.tries, shots: s.shots.slice(0, Math.min(5, s.tries + 1)), guesses: s.guesses, answer: s.done ? { title: s.target.title, cover: s.target.cover } : null, win: s.win || false });
-  if (s.game === 'converge') Object.assign(v, { tries: s.tries, max: 10, guesses: s.guesses, review: s.tries >= 3 ? s.target.review : null, known: known(s), answer: s.done ? { title: s.target.title, cover: s.target.cover } : null, win: s.win || false, now: convergeReward(s) });
+  if (s.game === 'converge') Object.assign(v, { tries: s.tries, max: 10, guesses: s.guesses, review: s.tries >= 3 ? s.review : null, known: known(s), answer: s.done ? { title: s.target.title, cover: s.target.cover } : null, win: s.win || false, now: convergeReward(s) });
   return v;
 }
 

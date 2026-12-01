@@ -1,0 +1,185 @@
+// Поиск игр по общему времени All Styles на HowLongToBeat и данным Steam.
+import { cache, saveCache } from './store.js';
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const HLTB = 'https://howlongtobeat.com';
+const HLTB_SEARCH = HLTB + '/api/search/site';
+const hltbHeaders = { 'User-Agent': UA, Referer: HLTB + '/', Origin: HLTB, Accept: 'application/json' };
+const T = ms => AbortSignal.timeout(ms);
+
+let hltbAuth;
+let tokenRequest;
+let retryAfter = 0;
+
+async function hltbToken() {
+  if (Date.now() < retryAfter) return null;
+  if (hltbAuth?.until > Date.now()) return hltbAuth.token;
+  if (tokenRequest) return tokenRequest;
+  tokenRequest = (async () => {
+    try {
+      const r = await fetch(HLTB_SEARCH + '/init?t=' + Date.now(), { headers: hltbHeaders, signal: T(3000) });
+      const data = r.ok ? await r.json() : null;
+      if (typeof data?.token === 'string' && data.token) {
+        hltbAuth = { token: data.token, until: Date.now() + 4 * 60e3 };
+        return data.token;
+      }
+    } catch {}
+    retryAfter = Date.now() + 60e3;
+    return null;
+  })();
+  try { return await tokenRequest; }
+  finally { tokenRequest = null; }
+}
+
+function hltbBody(q) {
+  const emptyFilter = () => ({ mode: 'include', values: [] });
+  return {
+    searchType: 'games', searchTerms: q.split(/\s+/), searchPage: 1, size: 15,
+    searchOptions: {
+      games: {
+        userId: 0, platform: emptyFilter(), sortCategory: 'popular', rangeCategory: 'all',
+        rangeTime: { min: null, max: null },
+        gameplay: { perspective: emptyFilter(), flow: emptyFilter(), genre: emptyFilter() },
+        year: emptyFilter(), modifier: ''
+      },
+      users: { sortCategory: 'postcount' }, lists: { sortCategory: 'follows' },
+      filter: '', sort: 0, randomizer: 0
+    },
+    useCache: true
+  };
+}
+
+function validHours(value) {
+  const hours = Number(value);
+  return Number.isFinite(hours) && hours > 0 && hours < 1000 ? Math.max(.01, Math.round(hours * 100) / 100) : null;
+}
+
+async function hltbSite(q) {
+  const deadline = T(6500);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await hltbToken();
+    if (!token || deadline.aborted) return null;
+    try {
+      const r = await fetch(HLTB_SEARCH, {
+        method: 'POST', headers: { ...hltbHeaders, 'Content-Type': 'application/json', 'x-auth-token': token },
+        body: JSON.stringify(hltbBody(q)), signal: deadline
+      });
+      if ((r.status === 401 || r.status === 403) && attempt === 0) {
+        if (hltbAuth?.token === token) hltbAuth = null;
+        continue;
+      }
+      if (!r.ok) {
+        if (r.status === 403 || r.status === 429) retryAfter = Date.now() + 60e3;
+        return null;
+      }
+      const payload = await r.json();
+      return Array.isArray(payload?.data) ? payload.data.filter(g => g?.game_name).map(g => ({
+        src: 'hltb', hltbId: g.game_id, title: g.game_name,
+        hltbH: validHours(Number(g.comp_all) / 3600), votes: g.comp_all_count || 0,
+        year: Number(g.release_world) || null,
+        cover: g.game_image ? HLTB + '/games/' + encodeURIComponent(g.game_image) : '',
+        steamId: Number(g.profile_steam) || null
+      })) : null;
+    } catch { return null; }
+  }
+  return null;
+}
+
+async function hltbProvider(q) {
+  if (!process.env.APISH_KEY) return null;
+  const url = new URL('https://api.api.sh/howlongtobeat/v1/search');
+  url.searchParams.set('q', q);
+  try {
+    const r = await fetch(url, { headers: { 'x-api-key': process.env.APISH_KEY }, signal: T(6500), redirect: 'error' });
+    if (!r.ok) return null;
+    const payload = await r.json();
+    return Array.isArray(payload?.items) ? payload.items.filter(g => g?.name).map(g => ({
+      src: 'hltb', hltbId: g.id, title: g.name, hltbH: validHours(g.all_styles_hours),
+      votes: g.all_styles_count || 0, year: Number(g.release_year) || null,
+      cover: typeof g.image === 'string' && g.image.startsWith('https://') ? g.image : '',
+      steamId: null
+    })) : null;
+  } catch { return null; }
+}
+
+
+export async function steamSearch(q) {
+  try {
+    const r = await fetch(`https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=russian&cc=US`, { headers: { 'User-Agent': UA }, signal: T(8000) });
+    const j = await r.json();
+    return (j.items || []).filter(i => i.type === 'app').map(i => ({ src: 'steam', steamId: i.id, title: i.name, cover: i.tiny_image || `https://cdn.cloudflare.steamstatic.com/steam/apps/${i.id}/capsule_231x87.jpg`, hltbH: null, year: null }));
+  } catch { return []; }
+}
+
+const searches = new Map();
+export async function searchGames(q) {
+  q = String(q || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (q.length < 2) return { items: [], hltb: true };
+  const key = 'all-styles:' + q.toLowerCase();
+  const cached = cache.search[key];
+  if (cached?.until > Date.now()) return cached.value;
+  if (searches.has(key)) return searches.get(key);
+  const pending = (async () => {
+    const hltb = process.env.APISH_KEY ? await hltbProvider(q) ?? await hltbSite(q) : await hltbSite(q);
+    if (hltb === null && cached?.value.hltb && cached.until + 14 * 86400e3 > Date.now()) {
+      return { ...cached.value, stale: true };
+    }
+    const items = hltb?.length ? hltb.slice(0, 15) : (await steamSearch(q)).slice(0, 10);
+    const value = { items, hltb: hltb !== null };
+    cache.search[key] = { until: Date.now() + (hltb?.length ? 6 * 3600e3 : 60e3), value };
+    saveCache();
+    return value;
+  })();
+  searches.set(key, pending);
+  try { return await pending; }
+  finally { searches.delete(key); }
+}
+
+// Подробности игры из Steam (жанры, разработчик, скриншоты, отзыв и т.п.)
+export async function steamDetails(appid) {
+  appid = Number(appid);
+  if (!appid) return null;
+  const c = cache.steam[appid];
+  if (c && c.at > Date.now() - 14 * 86400e3) return c.v;
+  try {
+    const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=russian&cc=US`, { headers: { 'User-Agent': UA }, signal: T(10000) });
+    const j = await r.json();
+    const d = j && j[appid] && j[appid].success ? j[appid].data : null;
+    if (!d) return null;
+    let review = '';
+    try {
+      const rv = await (await fetch(`https://store.steampowered.com/appreviews/${appid}?json=1&language=russian&filter=all&num_per_page=5&purchase_type=all`, { headers: { 'User-Agent': UA }, signal: T(8000) })).json();
+      const ok = (rv.reviews || []).map(x => x.review).filter(t => t && t.length > 60 && t.length < 600);
+      review = ok[0] || '';
+      var total = rv.query_summary ? rv.query_summary.total_reviews : 0;
+      var pos = rv.query_summary ? rv.query_summary.total_positive : 0;
+    } catch {}
+    const yearM = String(d.release_date && d.release_date.date || '').match(/(19|20)\d\d/);
+    const v = {
+      steamId: appid, title: d.name,
+      year: yearM ? Number(yearM[0]) : null,
+      genres: (d.genres || []).map(g => g.description),
+      tags: (d.categories || []).map(g => g.description).slice(0, 12),
+      dev: d.developers || [], pub: d.publishers || [],
+      ru: /Russian|русский/i.test(d.supported_languages || ''),
+      metacritic: d.metacritic ? d.metacritic.score : null,
+      reviews: total || (d.recommendations ? d.recommendations.total : 0),
+      rating: total ? Math.round((pos / total) * 100) : null,
+      screenshots: (d.screenshots || []).map(s => s.path_full).slice(0, 12),
+      cover: d.header_image || '',
+      review
+    };
+    cache.steam[appid] = { at: Date.now(), v }; saveCache();
+    return v;
+  } catch { return null; }
+}
+
+export async function steamResolve(name) {
+  const k = 'n:' + name.toLowerCase();
+  if (cache.steam[k]) return cache.steam[k];
+  const r = await steamSearch(name);
+  const exact = r.find(i => i.title.toLowerCase() === name.toLowerCase()) || r[0];
+  if (!exact) return null;
+  cache.steam[k] = exact.steamId; saveCache();
+  return exact.steamId;
+}

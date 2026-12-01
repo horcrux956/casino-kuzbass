@@ -227,6 +227,13 @@ app.post('/api/board/delete', wrap(async req => {
 /* ---------- косметика ---------- */
 const COSMETICS = [
   { id: 'portrait_winter_guest', type: 'portrait', n: 'Гость зимней корчмы', v: '/images/portraits/winter-guest.webp', cost: 0 },
+  { id: 'portrait_traveler', type: 'portrait', n: 'Путник', v: '/images/portraits/traveler.png', cost: 0 },
+  { id: 'portrait_bard', type: 'portrait', n: 'Бард у очага', v: '/images/portraits/hearth-bard.png', cost: 0 },
+  { id: 'portrait_blacksmith', type: 'portrait', n: 'Кузнец', v: '/images/portraits/blacksmith.png', cost: 0 },
+  { id: 'portrait_scout', type: 'portrait', n: 'Дозорный', v: '/images/portraits/scout.png', cost: 0 },
+  { id: 'portrait_messenger', type: 'portrait', n: 'Северный гонец', v: '/images/portraits/messenger.png', cost: 0 },
+  { id: 'portrait_guide', type: 'portrait', n: 'Проводник', v: '/images/portraits/guide.png', cost: 0 },
+  { id: 'portrait_fighter', type: 'portrait', n: 'Боец', v: '/images/portraits/fighter.png', cost: 0 },
   { id: 'c_gold', type: 'color', n: 'Золотое имя', v: '#c9952b', cost: 150 },
   { id: 'c_ember', type: 'color', n: 'Имя цвета углей', v: '#b4472c', cost: 150 },
   { id: 'c_frost', type: 'color', n: 'Морозное имя', v: '#3f7a9a', cost: 150 },

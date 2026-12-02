@@ -29,7 +29,7 @@ export function newPlayer(id, nick) {
     rollStats: { good: 0, bad: 0, neu: 0 },
     vileDay: { key: '', count: 0 },
     lastRoll: null, pending: null, turnDoneAt: 0,
-    cosm: { owned: [], color: '', frame: '', title: '', portrait: '' },
+    cosm: { owned: [], color: '', frame: '', title: '', portrait: '', backdrop: '' },
     daily: { key: '', c: {} },
     log: []
   };

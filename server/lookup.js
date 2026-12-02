@@ -135,60 +135,79 @@ export async function searchGames(q) {
   finally { searches.delete(key); }
 }
 
-async function steamReviews(appid, language, count, timeout) {
-  const url = `https://store.steampowered.com/appreviews/${appid}?json=1&language=${language}&filter=all&num_per_page=${count}&purchase_type=all`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: T(timeout) });
+const steamDetailRequests = new Map();
+const STEAM_DETAILS_TTL = 14 * 86400e3;
+const STEAM_REVIEW_RETRY = 2 * 60e3;
+
+async function steamReviews(appid) {
+  const url = new URL('https://api.steampowered.com/IUserReviewsService/GetAppReviews/v1/');
+  url.searchParams.set('input_json', JSON.stringify({ appid, languages: ['russian', 'english'], num_per_page: 40, purchase_type: 1 }));
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: T(6000) });
   if (!res.ok) throw new Error(`Steam reviews: ${res.status}`);
-  const result = await res.json();
-  if (result.success !== 1) throw new Error('Steam reviews unavailable');
-  return result;
+  const { response } = await res.json();
+  if (!response || !Array.isArray(response.reviews ?? []) || (!response.query_summary && !Array.isArray(response.reviews))) {
+    throw new Error('Unexpected Steam reviews response');
+  }
+  return response;
 }
 
-export async function steamReviewHint(game) {
-  if (game.review) return game.review;
-  const entry = cache.steam[game.steamId];
-  if (entry?.reviewCheckedAt > Date.now() - 15 * 60e3) return '';
-
-  let text = '';
-  for (const language of ['russian', 'english']) {
-    try {
-      const { reviews } = await steamReviews(game.steamId, language, 20, 3500);
-      const candidates = (reviews || []).map(({ review }) => String(review || '').replace(/\s+/g, ' ').trim());
-      text = candidates.find(review => review.length >= 30 && review.length <= 280)
-        || candidates.find(review => review.length >= 30) || '';
-      if (text.length > 280) text = text.slice(0, 277).trimEnd() + '…';
-      if (text) break;
-    } catch { /* Если Steam не ответил, пробуем следующий язык. */ }
-  }
-  if (entry) {
-    entry.reviewCheckedAt = Date.now();
-    if (text) entry.v.review = text;
-    saveCache();
-  }
-  return text;
+function reviewExcerpt(reviews) {
+  const candidates = reviews.map(({ review, language }) => ({ text: String(review || '').replace(/\s+/g, ' ').trim(), language }))
+    .filter(({ text }) => text.length >= 20 && /\p{L}/u.test(text));
+  const russian = candidates.filter(({ language }) => language === 'russian');
+  const preferred = russian.length ? russian : candidates;
+  const text = (preferred.find(item => item.text.length <= 280) || preferred[0])?.text || '';
+  return text.length > 280 ? text.slice(0, 279).trimEnd() + '…' : text;
 }
 
 // Подробности игры из Steam (жанры, разработчик, скриншоты, отзыв и т.п.)
 export async function steamDetails(appid) {
   appid = Number(appid);
   if (!appid) return null;
-  const c = cache.steam[appid];
-  if (c && c.at > Date.now() - 14 * 86400e3) return c.v;
+  if (steamDetailRequests.has(appid)) return steamDetailRequests.get(appid);
+  const pending = loadSteamDetails(appid);
+  steamDetailRequests.set(appid, pending);
+  try { return await pending; }
+  finally { steamDetailRequests.delete(appid); }
+}
+
+async function loadSteamDetails(appid) {
+  let entry = cache.steam[appid];
+  if (!entry || entry.at <= Date.now() - STEAM_DETAILS_TTL) {
+    const game = await steamStoreDetails(appid);
+    if (game) {
+      entry = cache.steam[appid] = { at: Date.now(), v: game };
+      saveCache();
+    } else if (!entry) return null;
+  }
+  if (entry.apiReviewsAt > Date.now() - STEAM_DETAILS_TTL || entry.apiReviewsRetryAt > Date.now()) return entry.v;
+  try {
+    const { reviews, query_summary: summary } = await steamReviews(appid);
+    const total = Number(summary?.total_reviews || 0);
+    const positive = Number(summary?.total_positive ?? (total - Number(summary?.total_negative)));
+    if (total > 0) {
+      entry.v.reviews = total;
+      if (positive >= 0 && positive <= total) entry.v.rating = Math.round(positive / total * 100);
+    }
+    entry.v.review = reviewExcerpt(reviews ?? []) || entry.v.review;
+    entry.apiReviewsAt = Date.now();
+    delete entry.apiReviewsRetryAt;
+  } catch (error) {
+    entry.apiReviewsRetryAt = Date.now() + STEAM_REVIEW_RETRY;
+    console.warn(`Steam reviews ${appid}: ${error.message}`);
+  }
+  saveCache();
+  return entry.v;
+}
+
+async function steamStoreDetails(appid) {
   try {
     const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&l=russian&cc=US`, { headers: { 'User-Agent': UA }, signal: T(10000) });
     const j = await r.json();
     const d = j && j[appid] && j[appid].success ? j[appid].data : null;
     if (!d) return null;
-    let review = '';
-    try {
-      const rv = await steamReviews(appid, 'russian', 5, 8000);
-      const ok = (rv.reviews || []).map(x => x.review).filter(t => t && t.length > 60 && t.length < 600);
-      review = ok[0] || '';
-      var total = rv.query_summary ? rv.query_summary.total_reviews : 0;
-      var pos = rv.query_summary ? rv.query_summary.total_positive : 0;
-    } catch {}
     const yearM = String(d.release_date && d.release_date.date || '').match(/(19|20)\d\d/);
-    const v = {
+    return {
       steamId: appid, title: d.name,
       year: yearM ? Number(yearM[0]) : null,
       genres: (d.genres || []).map(g => g.description),
@@ -196,14 +215,12 @@ export async function steamDetails(appid) {
       dev: d.developers || [], pub: d.publishers || [],
       ru: /Russian|русский/i.test(d.supported_languages || ''),
       metacritic: d.metacritic ? d.metacritic.score : null,
-      reviews: total || (d.recommendations ? d.recommendations.total : 0),
-      rating: total ? Math.round((pos / total) * 100) : null,
+      reviews: d.recommendations?.total || 0,
+      rating: null,
       screenshots: (d.screenshots || []).map(s => s.path_full).slice(0, 12),
       cover: d.header_image || '',
-      review
+      review: ''
     };
-    cache.steam[appid] = { at: Date.now(), v }; saveCache();
-    return v;
   } catch { return null; }
 }
 

@@ -234,6 +234,7 @@ const COSMETICS = [
   { id: 'portrait_messenger', type: 'portrait', n: 'Северный гонец', v: '/images/portraits/messenger.png', cost: 0 },
   { id: 'portrait_guide', type: 'portrait', n: 'Проводник', v: '/images/portraits/guide.png', cost: 0 },
   { id: 'portrait_fighter', type: 'portrait', n: 'Боец', v: '/images/portraits/fighter.png', cost: 0 },
+  { id: 'portrait_jungle_veteran', type: 'portrait', n: 'Ветеран джунглей', v: '/images/portraits/jungle-veteran.png', cost: 0 },
   { id: 'c_gold', type: 'color', n: 'Золотое имя', v: '#c9952b', cost: 150 },
   { id: 'c_ember', type: 'color', n: 'Имя цвета углей', v: '#b4472c', cost: 150 },
   { id: 'c_frost', type: 'color', n: 'Морозное имя', v: '#3f7a9a', cost: 150 },

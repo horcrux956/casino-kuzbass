@@ -399,39 +399,64 @@
   K.acts.bdel = async id => { if (await K.try(() => K.api('/api/board/delete', { id }))) setTimeout(K.acts.board, 300); };
 
   /* =================== КОСМЕТИКА =================== */
-  const shopTabs = { portrait: 'Портреты', frame: 'Рамки', color: 'Цвет имени', title: 'Титулы' };
+  const shopTabs = { portrait: 'Портреты', frame: 'Рамки', backdrop: 'Фоны', color: 'Цвет имени', title: 'Титулы' };
   K.acts.shop = tab => renderShop(Object.hasOwn(shopTabs, tab) ? tab : 'portrait');
-  function renderShop(tab, state) {
+  function shopSample(me, item) {
+    if (item.type === 'portrait') return K.portraitArt(me, item, true);
+    if (item.type === 'frame' || item.type === 'backdrop') {
+      const sampleClass = item.type + '-' + esc(item.v);
+      return `<span class="shop-sample-panel ${sampleClass}"><span>${esc(me.nick.slice(0, 1).toUpperCase())}</span></span>`;
+    }
+    if (item.type === 'color') return `<span class="shop-sample-name" style="--sample-color:${esc(item.v)}">${esc(me.nick)}</span>`;
+    return `<span class="shop-sample-title">${esc(item.v)}</span>`;
+  }
+  function renderShop(tab, state, preview = '', ownedOnly = false) {
     const me = { ...K.me(), ...state };
-    const portrait = K.portraitOf(me);
-    const title = K.titleOf(me);
-    const items = K.cat.cosmetics.filter(item => item.type === tab);
-    K.modal(`<h2>Косметика</h2><div class="shop-layout" data-shop-tab="${tab}">
-      <div class="character-stage shop-character${K.frameOf(me)}">
-        ${K.portraitArt(me, portrait)}
-        <div class="character-caption"><strong${K.nameStyle(me)}>${esc(me.nick)}</strong>${title ? `<small>${esc(title)}</small>` : ''}</div>
-      </div>
+    const owned = item => item.cost === 0 || me.cosm.owned.includes(item.id);
+    const items = K.cat.cosmetics.filter(item => item.type === tab && (!ownedOnly || owned(item)));
+    const selected = items.find(item => item.id === preview);
+    const appearance = selected ? { ...me, cosm: { ...me.cosm, [tab]: selected.id } } : me;
+    const title = K.titleOf(appearance);
+    K.modal(`<h2>Косметика</h2><div class="shop-layout" data-shop-tab="${tab}" data-shop-owned="${ownedOnly}">
+      <aside class="shop-preview" aria-label="Примерка">
+        <div class="shop-preview-head"><span aria-live="polite">${selected ? 'Примерка · ' + esc(selected.n) : 'Твой профиль'}</span>
+          ${selected ? '<button type="button" data-act="shop-preview" data-arg="" aria-label="Закрыть примерку">Сбросить</button>' : ''}</div>
+        <div class="character-stage shop-character${K.characterClasses(appearance)}">
+          ${K.portraitArt(appearance)}
+          <div class="character-caption"><strong${K.nameStyle(appearance, '--preview-name')}>${esc(me.nick)}</strong>${title ? `<small>${esc(title)}</small>` : ''}</div>
+        </div>
+        <a class="shop-profile-link" href="/p/${esc(me.id)}" data-go onclick="K.closeModal()">Открыть профиль</a>
+      </aside>
       <div class="shop-catalog">
-        <div class="shop-head"><span>Баланс <b>${me.coins}</b> ${K.coin}</span><a href="/p/${esc(me.id)}" data-go onclick="K.closeModal()">Открыть профиль</a></div>
+        <div class="shop-head"><span class="shop-balance">${K.coin}<span>Баланс</span><b>${me.coins}</b></span>
+          <button type="button" class="shop-owned" aria-pressed="${ownedOnly}" data-act="shop-owned">Доступные мне</button></div>
         <nav class="shop-tabs" aria-label="Категории косметики">
-          ${Object.entries(shopTabs).map(([id, label]) => `<button type="button" class="${tab === id ? 'on' : ''}" aria-pressed="${tab === id}" data-act="shop" data-arg="${id}">${label}</button>`).join('')}
+          ${Object.entries(shopTabs).map(([id, label]) => `<button type="button" class="${tab === id ? 'on' : ''}" aria-pressed="${tab === id}" data-act="shop-tab" data-arg="${id}">${label}</button>`).join('')}
         </nav>
         <div class="shop-items">${items.map(item => {
-          const free = item.cost === 0;
-          const owned = free || me.cosm.owned.includes(item.id);
+          const available = owned(item);
           const on = me.cosm[tab] === item.id;
-          const art = tab === 'portrait' ? `<div class="shop-thumb">${K.portraitArt(me, item)}</div>`
-            : tab === 'frame' ? `<span class="shop-frame frame-${esc(item.v)}" aria-hidden="true"></span>`
-            : tab === 'color' ? `<span class="shop-color" style="--swatch:${esc(item.v)}" aria-hidden="true"></span>` : '';
-          const status = on ? 'Выбрано' : free ? 'Бесплатно' : owned ? 'В коллекции' : item.cost + ' монет';
-          return `<article class="shop-item ${on ? 'on' : ''}">${art}
+          const status = on ? 'Выбрано' : item.cost === 0 ? 'Бесплатно' : available ? 'В коллекции' : `<span class="shop-price">${K.coin}${item.cost}</span>`;
+          return `<article class="shop-item${on ? ' on' : ''}${selected?.id === item.id ? ' trying' : ''}">
+            <button type="button" class="shop-sample" aria-label="Примерить: ${esc(item.n)}" aria-pressed="${selected?.id === item.id}" data-act="shop-preview" data-arg="${esc(item.id)}">${shopSample(me, item)}</button>
             <div class="shop-item-info"><h3>${esc(item.n)}</h3><span>${status}</span>
-            <button type="button" class="btn sm ${on ? '' : 'gold'}" data-act="${owned ? 'equip' : 'buy'}" data-arg="${esc(item.id)}" ${!owned && me.coins < item.cost ? 'disabled' : ''}>${on ? 'Снять' : owned ? 'Выбрать' : 'Купить'}</button></div>
+            <button type="button" class="btn sm ${on ? '' : 'gold'}" data-act="${available ? 'equip' : 'buy'}" data-arg="${esc(item.id)}" ${!available && me.coins < item.cost ? 'disabled' : ''}>${on ? 'Снять' : available ? 'Выбрать' : 'Купить'}</button></div>
           </article>`;
-        }).join('')}</div>
+        }).join('') || '<p class="shop-empty">Здесь пока ничего нет.</p>'}</div>
       </div>
     </div>`, { wide: true, theme: 'cosmetic-shop' });
   }
+  function updateShop(action, id, button) {
+    const layout = button.closest('.shop-layout');
+    if (!layout || layout.getAttribute('aria-busy') === 'true') return;
+    const ownedOnly = layout.dataset.shopOwned === 'true';
+    const tab = action === 'shop-tab' ? id : layout.dataset.shopTab;
+    const preview = action === 'shop-preview' && button.getAttribute('aria-pressed') !== 'true' ? id : '';
+    renderShop(tab, undefined, preview, action === 'shop-owned' ? !ownedOnly : ownedOnly);
+    const focus = [...$$('.shop-layout [data-act]')].find(el => el.dataset.act === action && (el.dataset.arg || '') === (id || ''));
+    (focus || $('.shop-tabs .on'))?.focus({ preventScroll: true });
+  }
+  for (const action of ['shop-tab', 'shop-preview', 'shop-owned']) K.acts[action] = (id, btn) => updateShop(action, id, btn);
   async function changeCosmetic(action, id, button) {
     const layout = button?.closest('.shop-layout');
     if (!layout || layout.getAttribute('aria-busy') === 'true') return;
@@ -442,8 +467,8 @@
     if (result && K.S.me === viewer) Object.assign(K.me(), result);
     if (!layout.isConnected) return;
     if (result) {
-      renderShop(layout.dataset.shopTab, result);
-      $$('.shop-item button').find(control => control.dataset.arg === id)?.focus({ preventScroll: true });
+      renderShop(layout.dataset.shopTab, result, '', layout.dataset.shopOwned === 'true');
+      $$('.shop-item-info button').find(control => control.dataset.arg === id)?.focus({ preventScroll: true });
     } else {
       layout.removeAttribute('aria-busy');
       button.disabled = false;

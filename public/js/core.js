@@ -44,12 +44,16 @@ window.K = (() => {
     if (p.turnDoneAt) return 'ход завершён';
     return 'выбирает игру';
   };
-  K.nameStyle = p => { const c = p.cosm && p.cosm.color && K.cat.cosmetics.find(x => x.id === p.cosm.color); return c ? ` style="color:${c.v}"` : ''; };
-  K.titleOf = p => { const c = p.cosm && p.cosm.title && K.cat.cosmetics.find(x => x.id === p.cosm.title); return c ? c.v : ''; };
-  K.frameOf = p => { const c = p.cosm && p.cosm.frame && K.cat.cosmetics.find(x => x.id === p.cosm.frame); return c ? ' frame-' + c.v : ''; };
-  K.portraitOf = p => K.cat.cosmetics.find(item => item.type === 'portrait' && item.id === p.cosm?.portrait);
-  K.portraitArt = (p, portrait = K.portraitOf(p)) => portrait
-    ? `<img class="character-art" src="${esc(portrait.v)}" alt="${esc(portrait.n)}" draggable="false">`
+  const cosmeticOf = (p, type) => K.cat.cosmetics.find(item => item.type === type && item.id === p.cosm?.[type]);
+  K.nameStyle = (p, css = 'color') => { const c = cosmeticOf(p, 'color'); return c ? ` style="${css}:${esc(c.v)}"` : ''; };
+  K.titleOf = p => cosmeticOf(p, 'title')?.v || '';
+  K.characterClasses = p => {
+    const frame = cosmeticOf(p, 'frame'), backdrop = cosmeticOf(p, 'backdrop');
+    return (frame ? ' frame-' + esc(frame.v) : '') + (backdrop ? ' backdrop-' + esc(backdrop.v) : '');
+  };
+  K.portraitOf = p => cosmeticOf(p, 'portrait');
+  K.portraitArt = (p, portrait = K.portraitOf(p), lazy = false) => portrait
+    ? `<img class="character-art" src="${esc(portrait.v)}" alt="${lazy ? '' : esc(portrait.n)}" draggable="false" decoding="async"${lazy ? ' loading="lazy"' : ''}>`
     : `<span class="character-crest" aria-hidden="true">${esc(p.nick.slice(0, 1).toUpperCase())}</span>`;
 
   /* ---------- иконки ---------- */

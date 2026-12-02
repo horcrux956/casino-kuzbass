@@ -45,7 +45,7 @@
     const all = [...list, ...glob];
     return `<section class="active-effects" aria-label="Активные эффекты">
       <div class="effbar">Активные эффекты <b>${all.length}</b></div>
-      ${all.length ? `<div class="effs">${all.map(c => { const e = K.eff(c.id); return `<button class="effc" data-act="effcard" data-arg="${esc(p.id + '|' + c.uid)}">
+      ${all.length ? `<div class="effs">${all.map(c => { const e = K.eff(c.id); return `<button class="effc" data-kind="${esc(e?.k)}" data-act="effcard" data-arg="${esc(p.id + '|' + c.uid)}">
         ${effectIcon(e)}<span class="effect-chip-name">${esc(effName(c))}</span>${c.armed ? '<span class="arm">наготове</span>' : ''}${c.up ? '<span class="arm">улучшено</span>' : ''}${c.fromName && c.fromName !== p.nick ? `<span class="muted">от ${esc(c.fromName)}</span>` : ''}</button>`; }).join('')}</div>` : '<p class="empty">Эффектов нет.</p>'}
     </section>`;
   }
@@ -95,13 +95,14 @@
       if (e.use === 'mg') btn = `<button class="btn gold" data-act="playeff" data-arg="${c.uid}">Играть</button>`;
       if (c.id === 'p_ticket') btn = `<p class="muted">Билет применяется кнопкой «Взять просмотр», когда вы выбираете следующую игру.</p>`;
     }
-    K.modal(`<h2 class="effect-modal-title">${effectIcon(e)}${esc(effName(c))}</h2>
-      <p style="font-size:18px">${esc(effDesc(c))}</p>
+    K.modal(`<div class="effect-detail" data-kind="${esc(e.k)}">
+      <header class="effect-detail-head">${effectIcon(e)}<div><div class="effect-kind">${esc(KIND[e.k] || '')}</div><h2>${esc(effName(c))}</h2></div></header>
+      <p class="effect-description">${esc(effDesc(c))}</p>
       ${glob ? `<p class="muted">Действует ещё <b data-left="${glob.until}">${hms(glob.until - K.now())}</b></p>` : ''}
       ${c.until && !glob ? `<p class="muted">Действует ещё <b data-left="${c.until}">${hms(c.until - K.now())}</b></p>` : ''}
       ${c.fromName ? `<p class="muted">Отправитель: ${esc(c.fromName)}</p>` : ''}
-      <div class="row" style="justify-content:center;gap:24px;border-top:2px solid var(--ink);padding-top:12px;margin-top:16px"><span class="tag"><i class="kd ${e.k}"></i>${KIND[e.k] || ''}</span>${e.use ? `<span class="tag">${USE[e.use]}</span>` : ''}</div>
-      ${btn ? `<div class="row" style="justify-content:center;margin-top:16px">${btn}</div>` : ''}`);
+      ${e.use && USE[e.use] ? `<div class="effect-meta"><span>${USE[e.use]}</span></div>` : ''}
+      ${btn ? `<div class="row effect-actions">${btn}</div>` : ''}</div>`, { theme: 'effect-detail' });
   };
   K.acts.useeff = async u => { const r = await K.try(() => K.api('/api/effect/use', { uid: u })); if (r) { K.closeModal(); K.toast(r.failed ? 'Фисштех: эффект не сработал.' : 'Готово.'); } };
   K.acts.playeff = u => { K.closeModal(); K.playEffect(u); };
@@ -292,12 +293,12 @@
         <h2 style="margin-top:24px">Игры с прошлых ивентов</h2><div class="hist">${(p.past || []).filter(flt).map(g => gitem(g)).join('') || '<p class="empty">С прошлых ивентов игр нет.</p>'}</div>`
         : `<h2 style="margin-top:18px">Вся история</h2><ul class="prose" style="list-style:none;padding:0">${p.log.filter(l => !q || l.t.toLowerCase().includes(q)).map(l => `<li><span class="muted">${date(l.ts)}</span> ${l.kind === 'good' ? '<i class="kd pos"></i>' : l.kind === 'bad' ? '<i class="kd neg"></i>' : ''} ${esc(l.t)}</li>`).join('') || '<li class="empty">Пусто.</li>'}</ul>`}`;
     const portrait = K.portraitOf(p);
-    const left = `<div class="character-stage profile-character${K.frameOf(p)}">
+    const left = `<div class="character-stage profile-character${K.characterClasses(p)}">
       <div class="character-rank"><strong>#${i + 1}</strong><span><i class="kd ${p.online ? 'pos' : ''}" aria-hidden="true"></i>${p.online ? 'В сети' : 'Не в сети'}</span></div>
       ${K.portraitArt(p, portrait)}
       <div class="character-caption">
         ${portrait ? `<span>${esc(portrait.n)}</span>` : ''}
-        ${p.id === K.S.me ? '<a class="btn sm" href="/tavern/cosmetics" data-go>Выбрать портрет</a>' : ''}
+        ${p.id === K.S.me ? '<a class="btn sm" href="/tavern/cosmetics" data-go>Косметика</a>' : ''}
       </div>
     </div>`;
     return `<div class="panes profile-panes"><section class="parch profile-character-pane">${left}</section><div class="post"></div><section class="parch"><div class="scroll">${right}</div></section></div>`;
@@ -404,7 +405,7 @@
     if (!cur) return '<section class="parch effect-empty"><h2>Эффекты</h2><p role="status">Каталог пока недоступен. Обновите страницу.</p></section>';
     const available = catalog.filter(e => e.k === cur.k);
     const player = K.me();
-    const owned = player.effects.find(e => e.id === cur.id);
+    const owned = player?.effects.find(e => e.id === cur.id);
     const global = K.S.globals.active.find(e => e.id === cur.id);
     const card = owned || (global && { uid: 'g:' + global.id, data: global });
     const d = String(cur.d || '').replace('{cat}', card?.data?.cat || 'случайная категория');
@@ -415,10 +416,11 @@
         <h2 id="effects-title">Эффекты</h2>
         <nav class="effect-filters" aria-label="Типы эффектов">${groups.map(g => {
           const first = catalog.find(e => e.k === g);
-          return first ? effectLink(g === cur.k ? cur : first, `<i class="kd ${g}" aria-hidden="true"></i>${esc(K.cat.kinds?.[g] || KIND[g])}`, g === cur.k, 'effect-filter') : '';
+          return first ? effectLink(g === cur.k ? cur : first, `<i class="kd ${g}" aria-hidden="true"></i><span>${esc(K.cat.kinds?.[g] || KIND[g])}</span>`, g === cur.k, 'effect-filter') : '';
         }).join('')}</nav>
       </header>
       <article class="parch effect-panel" aria-labelledby="effect-name">
+        <div class="effect-illustration" aria-hidden="true">${effectIcon(cur)}</div>
         <div class="effect-copy">
           <div class="effect-kind"><i class="kd ${esc(cur.k)}" aria-hidden="true"></i>${esc(KIND[cur.k])}</div>
           <h3 id="effect-name" tabindex="-1">${esc(cur.n)}</h3>
@@ -428,14 +430,13 @@
             ${duration ? `<span>${duration} ч</span>` : ''}
             ${global ? `<span>Действует ещё <b data-left="${global.until}">${hms(global.until - K.now())}</b></span>` : ''}
           </div>
-          ${card ? `<button class="btn gold" data-act="effcard" data-arg="${esc(player.id + '|' + card.uid)}">${owned ? 'Мой эффект' : 'Текущее событие'}</button>` : ''}
+          ${card && player ? `<button class="btn gold" data-act="effcard" data-arg="${esc(player.id + '|' + card.uid)}">${owned ? 'Мой эффект' : 'Текущее событие'}</button>` : ''}
         </div>
-        <div class="effect-illustration" aria-hidden="true">${effectIcon(cur)}</div>
         ${['n_theme', 'g_theme'].includes(cur.id) ? `<div class="effect-categories"><h4>Категории игр</h4><ul>${(K.cat.categories || []).map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
       </article>
       <aside class="parch effect-sidebar" aria-labelledby="effect-list-title">
         <h3 id="effect-list-title">${esc(K.cat.kinds?.[cur.k] || KIND[cur.k])}<span>${available.length}</span></h3>
-        <ul>${available.map(e => `<li>${effectLink(e, effectIcon(e) + esc(e.n), e.id === cur.id)}</li>`).join('')}</ul>
+        <ul>${available.map(e => `<li>${effectLink(e, `${effectIcon(e)}<span><b>${esc(e.n)}</b>${USE[e.use] ? `<small>${USE[e.use]}</small>` : ''}</span>`, e.id === cur.id)}</li>`).join('')}</ul>
       </aside>
     </section>`;
   };

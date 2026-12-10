@@ -18,7 +18,7 @@ async function hltbToken() {
   tokenRequest = (async () => {
     try {
       const r = await fetch(HLTB_SEARCH + '/init?t=' + Date.now(), { headers: hltbHeaders, signal: T(3000) });
-      const data = r.ok ? await r.json() : null;
+      const data = r.ok && r.headers.get('content-type')?.includes('application/json') ? await r.json() : null;
       if (typeof data?.token === 'string' && data.token) {
         hltbAuth = { token: data.token, until: Date.now() + 4 * 60e3 };
         return data.token;
@@ -112,17 +112,44 @@ export async function steamSearch(q) {
 }
 
 const searches = new Map();
+const searchKey = 'all-styles:';
+
+function savedHltbResults(query) {
+  const normalize = value => String(value).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const titleQuery = normalize(query);
+  if (!titleQuery) return [];
+
+  const matches = new Map();
+  for (const [key, entry] of Object.entries(cache.search)) {
+    if (!key.startsWith(searchKey) || !entry?.value?.hltb) continue;
+    for (const game of entry.value.items || []) {
+      if (game.src !== 'hltb' || !game.hltbId || !validHours(game.hltbH)) continue;
+      const title = normalize(game.title);
+      const score = title === titleQuery ? 3 : title.startsWith(titleQuery) ? 2 : title.includes(titleQuery) ? 1 : 0;
+      if (!score || matches.get(game.hltbId)?.until >= entry.until) continue;
+      matches.set(game.hltbId, { game, score, until: entry.until });
+    }
+  }
+  return [...matches.values()]
+    .sort((a, b) => b.score - a.score || b.game.votes - a.game.votes || b.until - a.until)
+    .slice(0, 15).map(({ game }) => game);
+}
+
 export async function searchGames(q) {
   q = String(q || '').trim().replace(/\s+/g, ' ').slice(0, 80);
   if (q.length < 2) return { items: [], hltb: true };
-  const key = 'all-styles:' + q.toLowerCase();
+  const key = searchKey + q.toLowerCase();
   const cached = cache.search[key];
   if (cached?.until > Date.now()) return cached.value;
   if (searches.has(key)) return searches.get(key);
   const pending = (async () => {
     const hltb = process.env.APISH_KEY ? await hltbProvider(q) ?? await hltbSite(q) : await hltbSite(q);
-    if (hltb === null && cached?.value.hltb && cached.until + 14 * 86400e3 > Date.now()) {
-      return { ...cached.value, stale: true };
+    if (hltb === null) {
+      if (cached?.value.hltb && cached.value.items.some(game => validHours(game.hltbH))) {
+        return { ...cached.value, stale: true };
+      }
+      const saved = savedHltbResults(q);
+      if (saved.length) return { items: saved, hltb: true, stale: true };
     }
     const items = hltb?.length ? hltb.slice(0, 15) : (await steamSearch(q)).slice(0, 10);
     const value = { items, hltb: hltb !== null };
